@@ -2537,7 +2537,8 @@ async function handlePrivateAccountApi(
       if (!callerIsAdmin && (!existing || existing.role !== 'worker' || existing.accountStatus === 'suspended' || existing.accountStatus === 'banned')) {
         return jsonResponse(request, { success: false, error: 'Worker access is not enabled for this account.' }, 403, 'GET, OPTIONS', undefined, env);
       }
-      if (!callerIsAdmin && Date.parse(String(existing.workerPinVerifiedUntil || '')) <= Date.now()) {
+      const workerPinSessionUntil = existing ? Date.parse(String(existing.workerPinVerifiedUntil || '')) : 0;
+      if (!callerIsAdmin && (!Number.isFinite(workerPinSessionUntil) || workerPinSessionUntil <= Date.now())) {
         return jsonResponse(request, { success: false, code: 'WORKER_PIN_REQUIRED', error: 'Verify your Worker PIN to view assigned tasks.' }, 403, 'GET, OPTIONS', undefined, env);
       }
       const q = callerIsAdmin
@@ -2883,7 +2884,8 @@ async function handlePrivateAccountApi(
     if (postAction === 'worker-update-task') {
       const existing = rawCallerUser || (await findRawUserForAuth(usersDb, auth));
       if (!existing || existing.role !== 'worker') return jsonResponse(request, { success: false, error: 'Worker access is not enabled.' }, 403, 'POST, OPTIONS', undefined, env);
-      if (Date.parse(String(existing.workerPinVerifiedUntil || '')) <= Date.now()) return jsonResponse(request, { success: false, code: 'WORKER_PIN_REQUIRED', error: 'Verify your Worker PIN again to update tasks.' }, 403, 'POST, OPTIONS', undefined, env);
+      const workerPinSessionUntil = Date.parse(String(existing.workerPinVerifiedUntil || ''));
+      if (!Number.isFinite(workerPinSessionUntil) || workerPinSessionUntil <= Date.now()) return jsonResponse(request, { success: false, code: 'WORKER_PIN_REQUIRED', error: 'Verify your Worker PIN again to update tasks.' }, 403, 'POST, OPTIONS', undefined, env);
       const taskId = String(body.taskId || '').trim();
       const row = await usersDb.prepare(`SELECT raw_json FROM worker_tasks WHERE id = ? LIMIT 1`).bind(taskId).first<{raw_json:string}>();
       if (!row?.raw_json) return jsonResponse(request, { success: false, error: 'Task not found.' }, 404, 'POST, OPTIONS', undefined, env);
