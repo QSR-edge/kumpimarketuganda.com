@@ -80,6 +80,11 @@ var FORBIDDEN_SELF_UPDATE_KEYS = /* @__PURE__ */ new Set([
   "ambassadorTotalEarned",
   "password",
   "walletPinHash",
+  "workerPinHash",
+  "workerPinFailedAttempts",
+  "workerPinLockedUntil",
+  "workerPinUpdatedAt",
+  "workerPinVerifiedUntil",
   "wallet_pin_hash",
   "walletPin",
   "wallet_pin",
@@ -238,6 +243,11 @@ function sanitizeUserRecord(u, options = {}) {
     avatarR2Key: _ark,
     nationalIdR2Key: _nrk,
     walletPinHash: wph,
+    workerPinHash: _workerPinHash,
+    workerPinFailedAttempts: _workerPinFailedAttempts,
+    workerPinLockedUntil: _workerPinLockedUntil,
+    workerPinUpdatedAt: _workerPinUpdatedAt,
+    workerPinVerifiedUntil: _workerPinVerifiedUntil,
     walletPin: _wp,
     pinHash: _ph,
     walletPinSalt: _wps,
@@ -2010,6 +2020,10 @@ async function handlePrivateAccountApi(request, url, env) {
       if (!callerIsAdmin && (!existing || existing.role !== "worker" || existing.accountStatus === "suspended" || existing.accountStatus === "banned")) {
         return jsonResponse(request, { success: false, error: "Worker access is not enabled for this account." }, 403, "GET, OPTIONS", void 0, env);
       }
+      const workerPinSessionUntil = existing ? Date.parse(String(existing.workerPinVerifiedUntil || "")) : 0;
+      if (!callerIsAdmin && (!Number.isFinite(workerPinSessionUntil) || workerPinSessionUntil <= Date.now())) {
+        return jsonResponse(request, { success: false, code: "WORKER_PIN_REQUIRED", error: "Verify your Worker PIN to view assigned tasks." }, 409, "GET, OPTIONS", void 0, env);
+      }
       const q = callerIsAdmin ? await usersDb.prepare(`SELECT raw_json FROM worker_tasks ORDER BY updated_at DESC LIMIT 500`).all() : await usersDb.prepare(`SELECT raw_json FROM worker_tasks WHERE worker_user_id = ? ORDER BY updated_at DESC LIMIT 200`).bind(existing.id).all();
       const tasks = (q.results || []).map((row) => {
         try {
@@ -2288,12 +2302,12 @@ async function handlePrivateAccountApi(request, url, env) {
         return jsonResponse(request, { success: false, error: "Worker access is not enabled for this account." }, 403, "POST, OPTIONS", void 0, env);
       }
       const pin = String(body.pin || "").trim();
-      if (!/^\\d{5,10}$/.test(pin)) return jsonResponse(request, { success: false, error: "Your worker PIN must contain 5 to 10 digits." }, 400, "POST, OPTIONS", void 0, env);
+      if (!/^\d{5,10}$/.test(pin)) return jsonResponse(request, { success: false, error: "Your worker PIN must contain 5 to 10 digits." }, 400, "POST, OPTIONS", void 0, env);
       if (postAction === "worker-set-pin") {
         if (existing.workerPinHash) return jsonResponse(request, { success: false, error: "A Worker PIN is already set. Verify it to continue." }, 409, "POST, OPTIONS", void 0, env);
         if (pin !== String(body.confirmPin || "").trim()) return jsonResponse(request, { success: false, error: "PIN confirmation does not match." }, 400, "POST, OPTIONS", void 0, env);
         const hashed = await hashAdminPasscodeWorker(pin);
-        const updated = { ...existing, workerPinHash: hashed.passcodeHash, workerPinFailedAttempts: 0, workerPinLockedUntil: "", workerPinUpdatedAt: nowIso() };
+        const updated = { ...existing, workerPinHash: hashed.passcodeHash, workerPinFailedAttempts: 0, workerPinLockedUntil: "", workerPinUpdatedAt: nowIso(), workerPinVerifiedUntil: new Date(Date.now() + 30 * 60 * 1e3).toISOString() };
         const ok = await runUserBatchMutations(usersDb, buildUserMutation(updated));
         return jsonResponse(request, { success: ok, hasWorkerPin: ok }, ok ? 200 : 502, "POST, OPTIONS", void 0, env);
       }
@@ -2310,9 +2324,9 @@ async function handlePrivateAccountApi(request, url, env) {
         const fails = Number(existing.workerPinFailedAttempts || 0) + 1;
         const lockedUntil = fails >= 5 ? new Date(Date.now() + 15 * 60 * 1e3).toISOString() : "";
         await runUserBatchMutations(usersDb, buildUserMutation({ ...existing, workerPinFailedAttempts: fails, workerPinLockedUntil: lockedUntil }));
-        return jsonResponse(request, { success: false, error: fails >= 5 ? "Too many incorrect PINs. Locked for 15 minutes." : "Incorrect PIN." }, fails >= 5 ? 429 : 403, "POST, OPTIONS", void 0, env);
+        return jsonResponse(request, { success: false, error: fails >= 5 ? "Too many incorrect PINs. Locked for 15 minutes." : "Incorrect PIN." }, fails >= 5 ? 429 : 400, "POST, OPTIONS", void 0, env);
       }
-      await runUserBatchMutations(usersDb, buildUserMutation({ ...existing, workerPinFailedAttempts: 0, workerPinLockedUntil: "" }));
+      await runUserBatchMutations(usersDb, buildUserMutation({ ...existing, workerPinFailedAttempts: 0, workerPinLockedUntil: "", workerPinVerifiedUntil: new Date(Date.now() + 30 * 60 * 1e3).toISOString() }));
       return jsonResponse(request, { success: true, verified: true }, 200, "POST, OPTIONS", void 0, env);
     }
     if (postAction === "admin-create-worker-task") {
@@ -2332,7 +2346,9 @@ async function handlePrivateAccountApi(request, url, env) {
     }
     if (postAction === "worker-update-task") {
       const existing = rawCallerUser || await findRawUserForAuth(usersDb, auth);
-      if (!existing || existing.role !== "worker") return jsonResponse(request, { success: false, error: "Worker access is not enabled." }, 403, "POST, OPTIONS", void 0, env);
+      if (!existing || existing.role !== "worker" || existing.accountStatus === "suspended" || existing.accountStatus === "banned") return jsonResponse(request, { success: false, error: "Worker access is not enabled for this account." }, 403, "POST, OPTIONS", void 0, env);
+      const workerPinSessionUntil = Date.parse(String(existing.workerPinVerifiedUntil || ""));
+      if (!Number.isFinite(workerPinSessionUntil) || workerPinSessionUntil <= Date.now()) return jsonResponse(request, { success: false, code: "WORKER_PIN_REQUIRED", error: "Verify your Worker PIN again to update tasks." }, 409, "POST, OPTIONS", void 0, env);
       const taskId = String(body.taskId || "").trim();
       const row = await usersDb.prepare(`SELECT raw_json FROM worker_tasks WHERE id = ? LIMIT 1`).bind(taskId).first();
       if (!row?.raw_json) return jsonResponse(request, { success: false, error: "Task not found." }, 404, "POST, OPTIONS", void 0, env);
