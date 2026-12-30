@@ -2823,7 +2823,7 @@ async function handlePrivateAccountApi(
         return jsonResponse(request, { success: false, error: 'Worker access is not enabled for this account.' }, 403, 'POST, OPTIONS', undefined, env);
       }
       const pin = String(body.pin || '').trim();
-      if (!/^\\d{5,10}$/.test(pin)) return jsonResponse(request, { success: false, error: 'Your worker PIN must contain 5 to 10 digits.' }, 400, 'POST, OPTIONS', undefined, env);
+      if (!/^\d{5,10}$/.test(pin)) return jsonResponse(request, { success: false, error: 'Your worker PIN must contain 5 to 10 digits.' }, 400, 'POST, OPTIONS', undefined, env);
       if (postAction === 'worker-set-pin') {
         if (existing.workerPinHash) return jsonResponse(request, { success: false, error: 'A Worker PIN is already set. Verify it to continue.' }, 409, 'POST, OPTIONS', undefined, env);
         if (pin !== String(body.confirmPin || '').trim()) return jsonResponse(request, { success: false, error: 'PIN confirmation does not match.' }, 400, 'POST, OPTIONS', undefined, env);
