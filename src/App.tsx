@@ -15,6 +15,7 @@ import {
 } from './lib/firebase';
 import { GMAIL_ONLY_ERROR, isAllowedGmailEmail } from './lib/sanitize';
 import { Header } from './components/Header';
+import { ContactSupportModal } from './components/ContactSupportModal';
 import { HomeView } from './components/HomeView';
 import { ToastContainer } from './components/ToastContainer';
 import { Footer } from './components/Footer';
@@ -58,7 +59,7 @@ const PricingPackagesModal = lazyWithRetry(() => import('./components/PricingPac
 const ReportListingModal = lazyWithRetry(() => import('./components/ReportListingModal').then((m) => ({ default: m.ReportListingModal })));
 const AuthModal = lazyWithRetry(() => import('./components/AuthModal').then((m) => ({ default: m.AuthModal })));
 const InstallAppModal = lazyWithRetry(() => import('./components/InstallAppModal').then((m) => ({ default: m.InstallAppModal })));
-const ContactSupportModal = lazyWithRetry(() => import('./components/ContactSupportModal').then((m) => ({ default: m.ContactSupportModal })));
+
 const PrivacySafetyModal = lazyWithRetry(() => import('./components/PrivacySafetyModal').then((m) => ({ default: m.PrivacySafetyModal })));
 const SubscriptionGateModal = lazyWithRetry(() => import('./components/SubscriptionGateModal').then((m) => ({ default: m.SubscriptionGateModal })));
 
@@ -957,7 +958,7 @@ const AppContent: React.FC = () => {
       )}
       {isContactSupportOpen && (
         <SafeBoundary>
-          <Suspense fallback={<div className="flex min-h-[40vh] items-center justify-center p-6 text-center text-sm text-slate-600" role="status" aria-live="polite">Loading Kumpi Market Uganda…</div>}><ContactSupportModal /></Suspense>
+          <ContactSupportModal />
         </SafeBoundary>
       )}
       {isPrivacySafetyOpen && (
