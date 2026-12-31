@@ -22,6 +22,7 @@ import {
 
   Shield,
   MessageCircle,
+  Phone,
   Video
 } from 'lucide-react';
 
@@ -38,6 +39,7 @@ export const Header: React.FC = () => {
     setIsHowItWorksOpen,
     setIsPricingOpen,
     setIsInstallModalOpen,
+    setIsContactSupportOpen,
     openPrivacySafety,
     favorites,
     resetSearch,
@@ -60,6 +62,7 @@ export const Header: React.FC = () => {
   const [profileNotificationCount, setProfileNotificationCount] = useState(0);
   const [isUserMenuOpen, setIsUserMenuOpen] = useState(false);
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
+  const [isHelpMenuOpen, setIsHelpMenuOpen] = useState(false);
 
   // Closing a menu must only update its UI state. Calling history.back() here
   // can pop the app's page history when no menu-specific entry exists, causing
@@ -255,6 +258,27 @@ export const Header: React.FC = () => {
             </button>
 
 
+
+            {/* Help & Support menu sits beside the Dashboard in the main header. */}
+            <div className="relative hidden md:block shrink-0">
+              <button type="button" onClick={() => setIsHelpMenuOpen(open => !open)} aria-expanded={isHelpMenuOpen} aria-haspopup="menu" aria-label="Help and Support" title="Help & Support" className="h-9 sm:h-10 px-2.5 sm:px-3 flex items-center gap-1.5 rounded-lg border border-white/70 bg-white/10 hover:bg-white/20 text-white text-xs font-bold transition-colors cursor-pointer whitespace-nowrap">
+                <MessageCircle className="w-4 h-4" /><span className="hidden xl:inline">Help &amp; Support</span><span className="xl:hidden">Help</span>
+              </button>
+              {isHelpMenuOpen && <>
+                <button type="button" aria-label="Close help menu" className="fixed inset-0 z-40 cursor-default" onClick={() => setIsHelpMenuOpen(false)} />
+                <div role="menu" className="absolute right-0 top-full mt-2 z-50 w-64 rounded-xl border border-slate-200 bg-white p-2 shadow-xl text-slate-800">
+                  <button type="button" role="menuitem" onClick={() => { setIsHelpMenuOpen(false); setIsContactSupportOpen(true); }} className="w-full rounded-lg px-3 py-2.5 text-left hover:bg-slate-50 flex items-center gap-3">
+                    <MessageCircle className="w-4 h-4 text-emerald-600 shrink-0" /><span><span className="block text-xs font-bold">Chat with Kumpi Support</span><span className="block text-[10px] text-slate-500 font-normal">Send a message to our support team</span></span>
+                  </button>
+                  <a role="menuitem" href="https://wa.me/256794364548" target="_blank" rel="noopener noreferrer" onClick={() => setIsHelpMenuOpen(false)} className="w-full rounded-lg px-3 py-2.5 text-left hover:bg-slate-50 flex items-center gap-3">
+                    <MessageCircle className="w-4 h-4 text-green-600 shrink-0" /><span><span className="block text-xs font-bold">WhatsApp Support</span><span className="block text-[10px] text-slate-500 font-normal">Chat with us on WhatsApp</span></span>
+                  </a>
+                  <a role="menuitem" href="tel:+256794364548" onClick={() => setIsHelpMenuOpen(false)} className="w-full rounded-lg px-3 py-2.5 text-left hover:bg-slate-50 flex items-center gap-3">
+                    <Phone className="w-4 h-4 text-blue-600 shrink-0" /><span><span className="block text-xs font-bold">Call Customer Support</span><span className="block text-[10px] text-slate-500 font-normal">+256 794 364 548</span></span>
+                  </a>
+                </div>
+              </>}
+            </div>
 
             {/* Quick Favorites icon (visible on md+ screens) */}
             <button
@@ -607,6 +631,16 @@ export const Header: React.FC = () => {
               <span>My Dashboard</span>
             </button>
 
+            <button
+              onClick={() => {
+                setIsContactSupportOpen(true);
+                closeMobileMenu();
+              }}
+              className="w-full text-left px-3 py-2.5 rounded-lg text-sm font-bold text-emerald-800 hover:bg-emerald-50 transition-colors cursor-pointer flex items-center gap-2"
+            >
+              <MessageCircle className="w-4 h-4 text-emerald-600" />
+              <span>Help &amp; Support</span>
+            </button>
             <button
               onClick={() => {
                 openPrivacySafety('privacy');
