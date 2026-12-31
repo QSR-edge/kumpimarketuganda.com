@@ -149,6 +149,10 @@ export const ContactSupportModal: React.FC = () => {
             </div>
           </div>
 
+          <a href="https://wa.me/256794364548" target="_blank" rel="noopener noreferrer" className="w-full min-h-[40px] py-2.5 px-3 bg-green-600 hover:bg-green-700 text-white rounded-xl font-bold text-xs flex items-center justify-center gap-2 transition-colors cursor-pointer">
+            <MessageSquare className="w-4 h-4" /><span>Chat with Kumpi Support on WhatsApp</span>
+          </a>
+
           {/* Official Email Banner with 1-Click Copy */}
           <div className="p-3 rounded-xl bg-emerald-50 border border-emerald-200 flex items-center justify-between gap-2">
             <div className="min-w-0">
