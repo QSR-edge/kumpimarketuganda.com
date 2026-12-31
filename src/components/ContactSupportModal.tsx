@@ -69,6 +69,7 @@ export const ContactSupportModal: React.FC = () => {
     }
   ]);
   const [humanInfoShown, setHumanInfoShown] = useState(false);
+  const [isTyping, setIsTyping] = useState(false);
   const [isOnline, setIsOnline] = useState(() => typeof navigator === 'undefined' ? true : navigator.onLine);
   const scrollRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
@@ -85,7 +86,7 @@ export const ContactSupportModal: React.FC = () => {
 
   useEffect(() => {
     scrollRef.current?.scrollTo({ top: scrollRef.current.scrollHeight, behavior: 'smooth' });
-  }, [messages]);
+  }, [messages, isTyping]);
 
   useEffect(() => {
     if (isContactSupportOpen) {
@@ -103,12 +104,14 @@ export const ContactSupportModal: React.FC = () => {
     if (!question) return;
     addMessage({ id: `customer-${Date.now()}`, role: 'customer', text: question });
     setDraft('');
+    setIsTyping(true);
 
     const answer = getApprovedAnswer(question);
     if (answer) {
       window.setTimeout(() => {
         addMessage({ id: `answer-${Date.now()}`, role: 'assistant', text: answer });
-      }, 180);
+        setIsTyping(false);
+      }, 750);
       return;
     }
 
@@ -119,7 +122,8 @@ export const ContactSupportModal: React.FC = () => {
         text: "I don't have a verified answer for that question yet. I don't want to guess or give you incorrect information. You can choose to chat with a human support representative or contact our team directly on WhatsApp.",
         showHandover: true
       });
-    }, 180);
+      setIsTyping(false);
+    }, 750);
   };
 
   const handleHumanChat = () => {
@@ -181,6 +185,18 @@ export const ContactSupportModal: React.FC = () => {
               </div>
             </div>
           ))}
+          {isTyping && (
+            <div className="flex justify-start" role="status" aria-label="Kumpi AI is typing">
+              <div className="flex items-center gap-2 rounded-2xl rounded-bl-md border border-slate-200 bg-white px-4 py-3 shadow-sm">
+                <span className="text-[10px] font-bold uppercase tracking-wide text-emerald-700">Kumpi AI</span>
+                <span className="flex items-center gap-1" aria-hidden="true">
+                  <span className="h-1.5 w-1.5 animate-bounce rounded-full bg-emerald-600 [animation-delay:-0.3s]" />
+                  <span className="h-1.5 w-1.5 animate-bounce rounded-full bg-emerald-600 [animation-delay:-0.15s]" />
+                  <span className="h-1.5 w-1.5 animate-bounce rounded-full bg-emerald-600" />
+                </span>
+              </div>
+            </div>
+          )}
           {!messages.some(message => message.role === 'customer') && (
             <div className="pt-1">
               <p className="mb-2 px-1 text-[11px] font-bold uppercase tracking-wide text-slate-500">Popular questions</p>
