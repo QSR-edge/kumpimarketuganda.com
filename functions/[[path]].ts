@@ -80,8 +80,33 @@ const inferImageMeta = (imageUrl: string, isListingPhoto: boolean) => {
 };
 
 export const onRequest = async (context: PagesContext): Promise<Response> => {
-  const response = await context.next();
   const url = new URL(context.request.url);
+  let response = await context.next();
+
+  // Cloudflare Pages normally serves the SPA fallback for client-side routes.
+  // If a deployment or static routing rule returns a genuine 404 instead,
+  // retry known public app routes against the built application shell. Keep
+  // unknown paths and missing product IDs as real 404s.
+  const acceptsHtml = (context.request.headers.get('accept') || '').includes('text/html');
+  const publicAppRoutes = new Set([
+    '/', '/marketplace', '/wanted', '/search',
+    '/community-guidelines', '/privacy-policy', '/terms',
+    '/register', '/sign-in'
+  ]);
+  const isInformationCentreRoute =
+    url.pathname === '/information-centre' ||
+    url.pathname.startsWith('/information-centre/');
+  if (
+    response.status === 404 &&
+    (context.request.method === 'GET' || context.request.method === 'HEAD') &&
+    acceptsHtml &&
+    (publicAppRoutes.has(url.pathname.replace(/\\/+$/, '') || '/') || isInformationCentreRoute) &&
+    context.env.ASSETS &&
+    typeof context.env.ASSETS.fetch === 'function'
+  ) {
+    const shellUrl = new URL('/index.html', url);
+    response = await context.env.ASSETS.fetch(new Request(shellUrl, context.request));
+  }
   const productPathMatch = url.pathname.match(/^\/product\/([^/]+)\/?$/);
   let pathAdId: string | null = null;
   if (productPathMatch) {
