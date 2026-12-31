@@ -1,4 +1,5 @@
 import React, { useRef, useState, useEffect } from 'react';
+import { createPortal } from 'react-dom';
 import { useApp } from '../context/AppContext';
 import {
   X, Bot, Send, MessageCircle, Headset, ShieldCheck, Sparkles,
@@ -139,7 +140,8 @@ export const ContactSupportModal: React.FC = () => {
   if (!isContactSupportOpen) return null;
 
   return (
-    <div className="fixed inset-0 z-[100] flex items-stretch justify-stretch bg-white" role="dialog" aria-modal="true" aria-label="Kumpi Market AI Support">
+    createPortal(
+    <div className="fixed inset-0 z-[2147483647] flex h-[100dvh] w-screen items-stretch justify-stretch bg-white" role="dialog" aria-modal="true" aria-label="Kumpi Market AI Support">
       <section className="flex h-full min-h-0 w-full max-w-none flex-col overflow-hidden border-0 bg-white shadow-none">
         <header className="flex shrink-0 items-center justify-between bg-slate-950 px-4 py-3.5 text-white">
           <div className="flex min-w-0 items-center gap-3">
@@ -228,6 +230,8 @@ export const ContactSupportModal: React.FC = () => {
           Never share your password, PIN, or one-time verification code.
         </footer>
       </section>
-    </div>
+    </div>,
+    document.body
+    )
   );
 };
