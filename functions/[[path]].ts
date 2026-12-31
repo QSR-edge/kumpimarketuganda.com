@@ -82,7 +82,7 @@ const inferImageMeta = (imageUrl: string, isListingPhoto: boolean) => {
 export const onRequest = async (context: PagesContext): Promise<Response> => {
   const response = await context.next();
   const url = new URL(context.request.url);
-  const productPathMatch = url.pathname.match(/^\\/product\\/([^/]+)\\/?$/);
+  const productPathMatch = url.pathname.match(/^\/product\/([^/]+)\/?$/);
   let pathAdId: string | null = null;
   if (productPathMatch) {
     try { pathAdId = decodeURIComponent(productPathMatch[1]); } catch { pathAdId = productPathMatch[1]; }
@@ -90,7 +90,7 @@ export const onRequest = async (context: PagesContext): Promise<Response> => {
   const adId = url.searchParams.get('ad') || pathAdId;
 
   // Build the public listing sitemap from active D1 rows. Never expose private user data.
-  if (url.pathname.replace(/\\/+$/, '') === '/sitemaps/listings.xml' &&
+  if (url.pathname.replace(/\/+$/, '') === '/sitemaps/listings.xml' &&
       (context.request.method === 'GET' || context.request.method === 'HEAD')) {
     try {
       if (!context.env.DB) throw new Error('Public listings database binding is unavailable.');
@@ -108,9 +108,9 @@ export const onRequest = async (context: PagesContext): Promise<Response> => {
         const loc = CANONICAL_ORIGIN + '/product/' + encodeURIComponent(String(row.id));
         return ['  <url><loc>' + loc.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;') + '</loc></url>'];
       });
-      const xml = '<?xml version="1.0" encoding="UTF-8"?>\\n' +
-        '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\\n' +
-        urls.join('\\n') + (urls.length ? '\\n' : '') + '</urlset>';
+      const xml = '<?xml version="1.0" encoding="UTF-8"?>\n' +
+        '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n' +
+        urls.join('\n') + (urls.length ? '\n' : '') + '</urlset>';
       return new Response(context.request.method === 'HEAD' ? null : xml, {
         status: 200,
         headers: {
