@@ -162,7 +162,7 @@ export const ContactSupportModal: React.FC = () => {
           </span>
         </div>
 
-        <div ref={scrollRef} className="min-h-0 flex-1 space-y-3 overflow-y-auto bg-slate-50/70 px-3 py-4 sm:px-4" aria-live="polite">
+        <div ref={scrollRef} className="min-h-0 flex-1 space-y-3 overflow-y-scroll overscroll-y-contain touch-pan-y bg-slate-50/70 px-3 py-4 sm:px-4" aria-live="polite">
           {messages.map(message => (
             <div key={message.id} className={`flex ${message.role === 'customer' ? 'justify-end' : 'justify-start'}`}>
               <div className={`max-w-[88%] rounded-2xl px-3.5 py-3 text-[13px] leading-relaxed shadow-sm ${message.role === 'customer' ? 'rounded-br-md bg-emerald-600 text-white' : 'rounded-bl-md border border-slate-200 bg-white text-slate-800'}`}>
