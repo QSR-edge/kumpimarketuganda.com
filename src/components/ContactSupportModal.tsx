@@ -112,7 +112,7 @@ export const ContactSupportModal: React.FC = () => {
       window.setTimeout(() => {
         addMessage({ id: `answer-${Date.now()}`, role: 'assistant', text: answer });
         setIsTyping(false);
-      }, 750);
+      }, 2500);
       return;
     }
 
@@ -124,7 +124,7 @@ export const ContactSupportModal: React.FC = () => {
         showHandover: true
       });
       setIsTyping(false);
-    }, 750);
+    }, 2500);
   };
 
   const handleHumanChat = () => {
