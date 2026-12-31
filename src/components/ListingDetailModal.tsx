@@ -346,7 +346,7 @@ export const ListingDetailModal: React.FC = () => {
           ? `https://www.kumpimarketuganda.com${normalized}`
           : normalized
         : 'https://www.kumpimarketuganda.com/assets/aistudio/Gradient_Circular_Commerce_Emblem_8bbda444.png';
-      const url = `https://www.kumpimarketuganda.com/?ad=${encodeURIComponent(listing.id)}`;
+      const url = `https://www.kumpimarketuganda.com/product/${encodeURIComponent(listing.id)}`;
 
       document.title = title;
       const setMeta = (property: string, content: string, isName = false) => {
