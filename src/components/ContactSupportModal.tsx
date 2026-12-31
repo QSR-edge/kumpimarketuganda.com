@@ -1,8 +1,8 @@
-import React, { useMemo, useRef, useState, useEffect } from 'react';
+import React, { useRef, useState, useEffect } from 'react';
 import { useApp } from '../context/AppContext';
 import {
   X, Bot, Send, MessageCircle, Headset, ShieldCheck, Sparkles,
-  ChevronDown, ExternalLink, UserRound, WifiOff
+  ExternalLink, WifiOff
 } from 'lucide-react';
 
 type ChatMessage = {
