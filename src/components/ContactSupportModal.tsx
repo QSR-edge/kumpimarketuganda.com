@@ -135,7 +135,7 @@ export const ContactSupportModal: React.FC = () => {
   if (!isContactSupportOpen) return null;
 
   return (
-    <div className="fixed inset-x-0 bottom-0 top-14 z-[100] flex items-stretch justify-stretch bg-white sm:top-16" role="dialog" aria-modal="true" aria-label="Kumpi Market AI Support">
+    <div className="fixed inset-0 z-[100] flex items-stretch justify-stretch bg-white" role="dialog" aria-modal="true" aria-label="Kumpi Market AI Support">
       <section className="flex h-full min-h-0 w-full max-w-none flex-col overflow-hidden border-0 bg-white shadow-none">
         <header className="flex shrink-0 items-center justify-between bg-slate-950 px-4 py-3.5 text-white">
           <div className="flex min-w-0 items-center gap-3">
