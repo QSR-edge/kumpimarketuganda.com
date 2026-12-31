@@ -19,7 +19,7 @@ import { HomeView } from './components/HomeView';
 import { ToastContainer } from './components/ToastContainer';
 import { Footer } from './components/Footer';
 import { inferRegionFromDistrict } from './lib/packages';
-import { Home, Compass, PlusCircle, Bell, LayoutDashboard } from 'lucide-react';
+import { Home, Compass, PlusCircle, Bell, LayoutDashboard, MessageCircle } from 'lucide-react';
 
 function lazyWithRetry<T extends React.ComponentType<any>>(
   importer: () => Promise<{ default: T }>
@@ -184,6 +184,7 @@ const AppContent: React.FC = () => {
     isHowItWorksOpen,
     isPricingOpen,
     isContactSupportOpen,
+    setIsContactSupportOpen,
     isPrivacySafetyOpen,
     subscriptionGateOpen,
     reportListingTarget,
@@ -768,6 +769,18 @@ const AppContent: React.FC = () => {
     >
       {/* Top Bar */}
       <Header />
+
+      {/* Persistent floating Help entry point for Kumpi Support */}
+      <button
+        type="button"
+        onClick={() => setIsContactSupportOpen(true)}
+        aria-label="Open Kumpi Market Uganda Help and Support"
+        title="Help & Support"
+        className="fixed right-4 bottom-20 md:bottom-6 z-[60] inline-flex min-h-12 items-center gap-2 rounded-full border border-orange-700 bg-orange-600 px-4 py-3 text-sm font-extrabold text-white shadow-xl transition-all hover:-translate-y-0.5 hover:bg-orange-700 hover:shadow-2xl focus:outline-none focus-visible:ring-4 focus-visible:ring-orange-300"
+      >
+        <MessageCircle className="h-5 w-5 shrink-0" aria-hidden="true" />
+        <span>Help</span>
+      </button>
       {currentUser?.role === 'worker' && currentView !== 'worker_dashboard' && (
         <div className="border-b border-emerald-200 bg-emerald-50 px-4 py-2 text-center">
           <button type="button" onClick={() => setCurrentView('worker_dashboard')} className="rounded-lg bg-emerald-700 px-4 py-2 text-xs font-bold text-white">Open Worker Dashboard</button>
