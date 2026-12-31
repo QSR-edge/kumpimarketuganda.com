@@ -82,7 +82,50 @@ const inferImageMeta = (imageUrl: string, isListingPhoto: boolean) => {
 export const onRequest = async (context: PagesContext): Promise<Response> => {
   const response = await context.next();
   const url = new URL(context.request.url);
-  const adId = url.searchParams.get('ad');
+  const productPathMatch = url.pathname.match(/^\\/product\\/([^/]+)\\/?$/);
+  let pathAdId: string | null = null;
+  if (productPathMatch) {
+    try { pathAdId = decodeURIComponent(productPathMatch[1]); } catch { pathAdId = productPathMatch[1]; }
+  }
+  const adId = url.searchParams.get('ad') || pathAdId;
+
+  // Build the public listing sitemap from active D1 rows. Never expose private user data.
+  if (url.pathname.replace(/\\/+$/, '') === '/sitemaps/listings.xml' &&
+      (context.request.method === 'GET' || context.request.method === 'HEAD')) {
+    try {
+      if (!context.env.DB) throw new Error('Public listings database binding is unavailable.');
+      const result = await context.env.DB
+        .prepare("SELECT id, raw_json FROM listings WHERE status = 'active' LIMIT 50000")
+        .all<Record<string, unknown>>();
+      if (!result.success || !Array.isArray(result.results)) throw new Error('Could not read active listings.');
+      const urls = result.results.flatMap((row) => {
+        if (row.id === undefined || row.id === null || String(row.id).trim() === '') return [];
+        let raw: Record<string, unknown> = {};
+        if (typeof row.raw_json === 'string') {
+          try { raw = JSON.parse(row.raw_json) as Record<string, unknown>; } catch { raw = {}; }
+        }
+        if (raw.sellerSuspended === true) return [];
+        const loc = CANONICAL_ORIGIN + '/product/' + encodeURIComponent(String(row.id));
+        return ['  <url><loc>' + loc.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;') + '</loc></url>'];
+      });
+      const xml = '<?xml version="1.0" encoding="UTF-8"?>\\n' +
+        '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\\n' +
+        urls.join('\\n') + (urls.length ? '\\n' : '') + '</urlset>';
+      return new Response(context.request.method === 'HEAD' ? null : xml, {
+        status: 200,
+        headers: {
+          'Content-Type': 'application/xml; charset=utf-8',
+          'Cache-Control': 'public, max-age=300, s-maxage=300, stale-while-revalidate=300',
+          'X-Content-Type-Options': 'nosniff'
+        }
+      });
+    } catch {
+      return new Response(context.request.method === 'HEAD' ? null : 'Listing sitemap temporarily unavailable.', {
+        status: 503,
+        headers: { 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'no-store', 'Retry-After': '60' }
+      });
+    }
+  }
 
   const infoPages: Record<string, { title: string; description: string }> = {
     '/information-centre': { title: 'Kumpi Market Uganda Information Centre | Help, Safety & Support', description: 'Official Kumpi Market Uganda help centre. Learn how the marketplace works, buy and sell safely, understand payments, accounts, business verification and support.' },
@@ -199,7 +242,7 @@ export const onRequest = async (context: PagesContext): Promise<Response> => {
     const descriptionText = String(row.description || raw.description || ('View ' + titleText + ' on Kumpi Market Uganda.'));
     const title = titleText + ' - ' + priceText + ' | Kumpi Market Uganda';
     const description = (descriptionText + ' Location: ' + district + '. Connect directly with sellers on Kumpi Market Uganda.').slice(0, 300);
-    const shareUrl = `${CANONICAL_ORIGIN}/?ad=${encodeURIComponent(String(row.id || adId))}`;
+    const shareUrl = `${CANONICAL_ORIGIN}/product/${encodeURIComponent(String(row.id || adId))}`;
 
     const html = await response.text();
     const replacements: Array<[RegExp, string]> = [
