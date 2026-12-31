@@ -191,10 +191,16 @@ export const ContactSupportModal: React.FC = () => {
             <div className="flex justify-start" role="status" aria-label="Kumpi AI is typing">
               <div className="flex items-center gap-2 rounded-2xl rounded-bl-md border border-slate-200 bg-white px-4 py-3 shadow-sm">
                 <span className="text-[10px] font-bold uppercase tracking-wide text-emerald-700">Kumpi AI</span>
-                <span className="flex items-center gap-1" aria-hidden="true">
-                  <span className="h-1.5 w-1.5 animate-bounce rounded-full bg-emerald-600 [animation-delay:-0.3s]" />
-                  <span className="h-1.5 w-1.5 animate-bounce rounded-full bg-emerald-600 [animation-delay:-0.15s]" />
-                  <span className="h-1.5 w-1.5 animate-bounce rounded-full bg-emerald-600" />
+                <style>{`
+                  @keyframes kumpiTypingDot {
+                    0%, 60%, 100% { transform: translateY(0); opacity: 0.55; }
+                    30% { transform: translateY(-6px); opacity: 1; }
+                  }
+                `}</style>
+                <span className="flex items-center gap-1.5" aria-hidden="true">
+                  <span className="block h-2 w-2 rounded-full bg-emerald-600" style={{ animation: 'kumpiTypingDot 0.9s ease-in-out infinite', animationDelay: '0s', willChange: 'transform, opacity' }} />
+                  <span className="block h-2 w-2 rounded-full bg-emerald-600" style={{ animation: 'kumpiTypingDot 0.9s ease-in-out infinite', animationDelay: '0.15s', willChange: 'transform, opacity' }} />
+                  <span className="block h-2 w-2 rounded-full bg-emerald-600" style={{ animation: 'kumpiTypingDot 0.9s ease-in-out infinite', animationDelay: '0.3s', willChange: 'transform, opacity' }} />
                 </span>
               </div>
             </div>
